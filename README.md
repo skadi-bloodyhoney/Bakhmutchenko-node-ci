@@ -29,6 +29,25 @@ docker compose logs
 curl http://localhost:3000
 ```
 
+### Terraform (`terraform/`)
+
+Інфраструктура AWS описана як код:
+
+- `main.tf` — провайдер `aws`, Security Group (порти 22 і 3000) та інстанс EC2 (`user_data` встановлює Docker і Docker Compose);
+- `variables.tf` — змінні: регіон, AMI, тип інстансу, назва ключа, шлях до ключа;
+- `outputs.tf` — `instance_ip` (публічна IP-адреса EC2), `instance_id`, `ssh_command`;
+- `terraform.tfvars` — значення змінних (регіон `eu-north-1`, Ubuntu 24.04, `t3.micro`, ключ `devops-key`).
+
+```bash
+cd terraform
+terraform init
+terraform plan
+terraform apply    # підтвердити "yes"; у виводі — instance_ip
+terraform destroy  # після перевірки — видалити ресурси
+```
+
+Отриманий `instance_ip` записується в GitHub Secret `EC2_HOST`, і пайплайн деплоїть застосунок на цей сервер.
+
 ### CI/CD (`.github/workflows/ci.yml`)
 
 При кожному push у `main`:
