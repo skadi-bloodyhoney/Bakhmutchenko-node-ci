@@ -74,32 +74,40 @@ jobs:
           echo "${{ secrets.EC2_SSH_KEY_B64 }}" | base64 -d > ec2-key.pem
           chmod 600 ec2-key.pem
 
-      # 11. Запуск нового образу на EC2: зупинити й видалити старий контейнер, завантажити й запустити новий
-      - name: Deploy container to EC2
+      # 11. Копіювання docker-compose.yml на сервер EC2
+      - name: Copy docker-compose.yml to EC2
+        run: |
+          ssh -i ec2-key.pem -o StrictHostKeyChecking=no ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} "mkdir -p nodeapp"
+          scp -i ec2-key.pem -o StrictHostKeyChecking=no docker-compose.yml ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:nodeapp/docker-compose.yml
+
+      # 12. Запуск застосунку на EC2 через docker compose (Node.js + PostgreSQL)
+      - name: Deploy with docker compose on EC2
         run: |
           ssh -i ec2-key.pem -o StrictHostKeyChecking=no ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} << EOF
-          # Stop + remove previous containers
+          cd nodeapp
+          # Stop + remove old standalone container (з попереднього деплою через docker run)
           sudo docker ps --filter "publish=3000" --format "{{.ID}}" | xargs -r sudo docker stop
           sudo docker rm -f nodeapp || true
 
-          # Pull + run new image
+          # Pull new image + restart services through compose
           sudo docker pull ${IMAGE_NAME}:${IMAGE_TAG}
-          sudo docker run -d --name nodeapp -p 3000:3000 ${IMAGE_NAME}:${IMAGE_TAG}
-          sleep 3
-          sudo docker ps --filter "name=nodeapp"
-          sudo docker logs nodeapp
+          sudo docker compose down || true
+          sudo IMAGE_TAG=${IMAGE_TAG} docker compose up -d --no-build
+          sleep 10
+          sudo docker compose ps
+          sudo docker compose logs app
           EOF
 
-      # 12. Перевірка, що застосунок відповідає на порту 3000
+      # 13. Перевірка, що застосунок відповідає на порту 3000
       - name: Check app on EC2
         run: |
-          for i in 1 2 3 4 5; do
+          for i in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS http://${{ secrets.EC2_HOST }}:3000; then echo; echo "App is up"; exit 0; fi
             sleep 3
           done
           echo "App did not respond"; exit 1
 
-      # 13. Видалення ключа з раннера
+      # 14. Видалення ключа з раннера
       - name: Remove SSH key
         if: always()
         run: rm -f ec2-key.pem

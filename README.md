@@ -14,6 +14,21 @@ docker build -t <your-name>/nodeapp:$(git rev-parse --short HEAD) .
 docker run -d --name nodeapp -p 3000:3000 <your-name>/nodeapp:$(git rev-parse --short HEAD)
 ```
 
+### Docker Compose (Node.js + PostgreSQL)
+
+`docker-compose.yml` описує два сервіси:
+
+- `app` — застосунок, збирається з `Dockerfile` (`build: .`); образ `skadibloody/nodeapp:${IMAGE_TAG}`; порт `3000:3000`; стартує після того, як `db` готовий (`depends_on` + healthcheck);
+- `db` — `postgres:15` з базою `mydb`; дані зберігаються в томі `pgdata`.
+
+`index.js` підключається до бази за іменем сервісу `db` (бібліотека `pg`) і пише в лог `Connected to Postgres!`.
+
+```bash
+docker compose up -d
+docker compose logs
+curl http://localhost:3000
+```
+
 ### CI/CD (`.github/workflows/ci.yml`)
 
 При кожному push у `main`:
@@ -21,7 +36,7 @@ docker run -d --name nodeapp -p 3000:3000 <your-name>/nodeapp:$(git rev-parse --
 1. `npm install`, `npm run build`, збереження артефакту;
 2. генерація тегів образу з хешу коміту (`IMAGE_TAG`) і гілки (`BRANCH_TAG`);
 3. авторизація в Docker Hub, збірка й пуш образу `<DOCKER_USERNAME>/nodeapp`;
-4. підключення до EC2 по SSH: зупинка й видалення старого контейнера, `docker pull` і `docker run` нового образу;
+4. підключення до EC2 по SSH: копіювання `docker-compose.yml`, `docker pull` нового образу, `docker compose down` і `IMAGE_TAG=<хеш> docker compose up -d`;
 5. перевірка, що застосунок відповідає на порту 3000.
 
 Потрібні GitHub Secrets: `DOCKER_USERNAME`, `DOCKER_TOKEN`, `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY_B64`.

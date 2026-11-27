@@ -1,0 +1,30 @@
+services:
+  app:
+    # Образ збирається з нашого Dockerfile; на EC2 використовується готовий образ із Docker Hub
+    build: .
+    image: skadibloody/nodeapp:${IMAGE_TAG:-latest}
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        # Чекаємо, доки Postgres буде готовий приймати з'єднання (healthcheck нижче)
+        condition: service_healthy
+    restart: always
+
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: mydb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d mydb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: always
+
+volumes:
+  pgdata:
