@@ -49,9 +49,13 @@ jobs:
       # 7. Генерація тегів образу з хешу коміту й назви гілки
       - name: Generate Docker image tags
         id: tag
+        env:
+          DOCKER_USERNAME_RAW: ${{ secrets.DOCKER_USERNAME }}
         run: |
           echo "IMAGE_TAG=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
           echo "BRANCH_TAG=$(echo ${GITHUB_REF##*/})" >> $GITHUB_ENV
+          # Назва образу <логін Docker Hub>/nodeapp (пробіли й переноси з логіна прибираються)
+          echo "IMAGE_NAME=$(printf '%s' "$DOCKER_USERNAME_RAW" | tr -d '[:space:]')/nodeapp" >> $GITHUB_ENV
 
       # 8. Авторизація в Docker Hub (логін і Personal Access Token з GitHub Secrets)
       - name: Log in to Docker Hub
@@ -60,9 +64,9 @@ jobs:
       # 9. Збірка образу з тегами <хеш коміту> і <гілка> та пуш у Docker Hub
       - name: Build and push Docker image
         run: |
-          docker build             -t ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}             -t ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.BRANCH_TAG }}             .
-          docker push ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}
-          docker push ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.BRANCH_TAG }}
+          docker build -t "$IMAGE_NAME:$IMAGE_TAG" -t "$IMAGE_NAME:$BRANCH_TAG" .
+          docker push "$IMAGE_NAME:$IMAGE_TAG"
+          docker push "$IMAGE_NAME:$BRANCH_TAG"
 
       # 10. Розшифрування SSH-ключа з GitHub Secrets
       - name: Decode SSH key
@@ -79,8 +83,8 @@ jobs:
           sudo docker rm -f nodeapp || true
 
           # Pull + run new image
-          sudo docker pull ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}
-          sudo docker run -d --name nodeapp -p 3000:3000 ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}
+          sudo docker pull ${IMAGE_NAME}:${IMAGE_TAG}
+          sudo docker run -d --name nodeapp -p 3000:3000 ${IMAGE_NAME}:${IMAGE_TAG}
           sleep 3
           sudo docker ps --filter "name=nodeapp"
           sudo docker logs nodeapp
