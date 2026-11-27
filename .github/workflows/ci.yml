@@ -46,45 +46,56 @@ jobs:
           name: build-output
           path: dist/
 
-      # 7. Розшифрування SSH-ключа з GitHub Secrets
+      # 7. Генерація тегів образу з хешу коміту й назви гілки
+      - name: Generate Docker image tags
+        id: tag
+        run: |
+          echo "IMAGE_TAG=$(git rev-parse --short HEAD)" >> $GITHUB_ENV
+          echo "BRANCH_TAG=$(echo ${GITHUB_REF##*/})" >> $GITHUB_ENV
+
+      # 8. Авторизація в Docker Hub (логін і Personal Access Token з GitHub Secrets)
+      - name: Log in to Docker Hub
+        run: echo "${{ secrets.DOCKER_TOKEN }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+
+      # 9. Збірка образу з тегами <хеш коміту> і <гілка> та пуш у Docker Hub
+      - name: Build and push Docker image
+        run: |
+          docker build             -t ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}             -t ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.BRANCH_TAG }}             .
+          docker push ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}
+          docker push ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.BRANCH_TAG }}
+
+      # 10. Розшифрування SSH-ключа з GitHub Secrets
       - name: Decode SSH key
         run: |
           echo "${{ secrets.EC2_SSH_KEY_B64 }}" | base64 -d > ec2-key.pem
           chmod 600 ec2-key.pem
 
-      # 8. Копіювання проєкту на сервер EC2
-      - name: Copy files to EC2
+      # 11. Запуск нового образу на EC2: зупинити й видалити старий контейнер, завантажити й запустити новий
+      - name: Deploy container to EC2
         run: |
-          rsync -avz \
-            --exclude '.git' \
-            --exclude 'ec2-key.pem' \
-            --exclude 'node_modules' \
-            -e "ssh -i ec2-key.pem -o StrictHostKeyChecking=no" \
-            ./ \
-            ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }}:/home/${{ secrets.EC2_USER }}/nodeapp
+          ssh -i ec2-key.pem -o StrictHostKeyChecking=no ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} << EOF
+          # Stop + remove previous containers
+          sudo docker ps --filter "publish=3000" --format "{{.ID}}" | xargs -r sudo docker stop
+          sudo docker rm -f nodeapp || true
 
-      # 9. Встановлення залежностей і запуск застосунку на EC2
-      - name: Run app on EC2
-        run: |
-          ssh -i ec2-key.pem -o StrictHostKeyChecking=no ${{ secrets.EC2_USER }}@${{ secrets.EC2_HOST }} << 'EOF'
-          set -e
-          if ! command -v node > /dev/null; then
-            curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-            sudo apt-get install -y nodejs
-          fi
-          if ! command -v pm2 > /dev/null; then
-            sudo npm install -g pm2
-          fi
-          cd nodeapp
-          npm install
-          pm2 delete nodeapp > /dev/null 2>&1 || true
-          pm2 start index.js --name nodeapp --no-autorestart
-          sleep 2
-          pm2 list
-          pm2 logs nodeapp --lines 5 --nostream
+          # Pull + run new image
+          sudo docker pull ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}
+          sudo docker run -d --name nodeapp -p 3000:3000 ${{ secrets.DOCKER_USERNAME }}/nodeapp:${{ env.IMAGE_TAG }}
+          sleep 3
+          sudo docker ps --filter "name=nodeapp"
+          sudo docker logs nodeapp
           EOF
 
-      # 10. Видалення ключа з раннера
+      # 12. Перевірка, що застосунок відповідає на порту 3000
+      - name: Check app on EC2
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS http://${{ secrets.EC2_HOST }}:3000; then echo; echo "App is up"; exit 0; fi
+            sleep 3
+          done
+          echo "App did not respond"; exit 1
+
+      # 13. Видалення ключа з раннера
       - name: Remove SSH key
         if: always()
         run: rm -f ec2-key.pem
