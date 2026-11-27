@@ -1,0 +1,47 @@
+name: CI
+
+# Запуск при кожному push до гілки main
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Завантаження коду репозиторію
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # 2. Встановлення Node.js
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # 3. Встановлення залежностей
+      - name: Install dependencies
+        run: npm install
+
+      # 4. Білд проєкту
+      - name: Build project
+        run: npm run build
+
+      # 5. Перевірка, що білд завершився без помилок і створив результат
+      - name: Verify build output
+        run: |
+          if [ ! -f dist/index.html ]; then
+            echo "Build failed: dist/index.html not found"
+            exit 1
+          fi
+          echo "Build succeeded:"
+          ls -la dist
+          cat dist/index.html
+
+      # 6. Збереження результату білду як артефакту
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-output
+          path: dist/
